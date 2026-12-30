@@ -1,6 +1,12 @@
-// wang-base32 — RFC 4648 Base32 encode/decode over hex bytes, built on wang-bytes.
+// wang-base32 — RFC 4648 Base32 encode/decode over hex bytes, built on wang-ByteCodec.
 
-import bytes;
+import ByteCodec;
+
+pub class Base32EncodeResult {
+    Ok: bool;
+    Error: string;
+    Text: string;
+}
 
 pub class Base32Result {
     Ok: bool;
@@ -26,7 +32,8 @@ fn IndexOfChar(alphabet: string, ch: string) -> int32 {
     return -1;
 }
 
-pub fn Encode(hex: string) -> string {
+pub fn TryEncode(hex: string) -> Base32EncodeResult {
+    if (hex.Len() > 2147483647 || !ByteCodec.IsHex(hex)) { return new Base32EncodeResult { Ok: false, Error: "invalid_hex", Text: "" }; }
     const alphabet: string = Alphabet();
     var out: string = "";
     var acc: int64 = 0;
@@ -34,7 +41,7 @@ pub fn Encode(hex: string) -> string {
     var i: int32 = 0;
     const n: int32 = (hex.Len() / 2) as int32;
     while (i < n) {
-        acc = acc * 256 + bytes.ByteAt(hex, i);
+        acc = acc * 256 + ByteCodec.ByteAt(hex, i);
         bits += 8;
         while (bits >= 5) {
             bits -= 5;
@@ -50,29 +57,44 @@ pub fn Encode(hex: string) -> string {
         out += alphabet.Substr(idx2, 1);
     }
     while (out.Len() % 8 != 0) { out += "="; }
-    return out;
+    return new Base32EncodeResult { Ok: true, Error: "", Text: out };
 }
+
+// Empty is also the valid encoding of empty bytes; use TryEncode for untrusted input.
+pub fn Encode(hex: string) -> string { return TryEncode(hex).Text; }
+
+fn Invalid(error: string) -> Base32Result { return new Base32Result { Ok: false, Error: error, Hex: "" }; }
 
 pub fn Decode(text: string) -> Base32Result {
     const alphabet: string = Alphabet();
     var out: string = "";
     var acc: int64 = 0;
     var bits: int32 = 0;
+    if (text.Len() > 2147483647) { return Invalid("invalid_length"); }
     var i: int32 = 0;
+    var symbols: int32 = 0;
+    var padding: int32 = 0;
     while (i < text.Len()) {
         const ch: string = text.Substr(i, 1);
-        if (ch == "=") { i += 1; continue; }
+        if (ch == "=") { padding += 1; i += 1; if (padding > 6) { return Invalid("invalid_padding"); } continue; }
         const idx: int32 = IndexOfChar(alphabet, ch);
-        if (idx < 0) { return new Base32Result { Ok: false, Error: "invalid_char:" + ch, Hex: "" }; }
+        if (idx < 0) { return Invalid("invalid_char:" + ch); }
+        if (padding > 0) { return Invalid("invalid_padding"); }
+        symbols += 1;
         acc = acc * 32 + idx;
         bits += 5;
         if (bits >= 8) {
             bits -= 8;
             const p: int64 = Pow2(bits);
-            out += bytes.HexByte((acc / p) % 256);
+            out += ByteCodec.HexByte((acc / p) % 256);
             acc = acc % p;
         }
         i += 1;
     }
+    if (text.Len() % 8 != 0) { return Invalid("invalid_length"); }
+    const tail: int32 = symbols % 8;
+    if (!((tail == 0 && padding == 0) || (tail == 2 && padding == 6) || (tail == 4 && padding == 4) ||
+        (tail == 5 && padding == 3) || (tail == 7 && padding == 1))) { return Invalid("invalid_padding"); }
+    if (acc != 0) { return Invalid("nonzero_pad_bits"); }
     return new Base32Result { Ok: true, Error: "", Hex: out };
 }

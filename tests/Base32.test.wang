@@ -1,18 +1,51 @@
-import "../src/lib.wang" as b32;
+import "../src/Base32.wang" as Base32;
 
 @Version("1")
 
 @Test
 fn matches_rfc4648_vectors(){
-    AssertEq(b32.Encode("66"), "MY======");
-    AssertEq(b32.Encode("666f"), "MZXQ====");
-    AssertEq(b32.Encode("666f6f"), "MZXW6===");
-    AssertEq(b32.Encode("666f6f626172"), "MZXW6YTBOI======");
-    AssertEq(b32.Encode("68656c6c6f"), "NBSWY3DP");
-    AssertEq(b32.Decode("MZXW6YTBOI======").Hex, "666f6f626172");
-    AssertEq(b32.Decode("NBSWY3DP").Hex, "68656c6c6f");
-    AssertEq(b32.Decode(b32.Encode("00ff10deadbeef")).Hex, "00ff10deadbeef");
-    const bad = b32.Decode("MZXW1===");
+    AssertEq(Base32.Encode("66"), "MY======");
+    AssertEq(Base32.Encode("666f"), "MZXQ====");
+    AssertEq(Base32.Encode("666f6f"), "MZXW6===");
+    AssertEq(Base32.Encode("666f6f626172"), "MZXW6YTBOI======");
+    AssertEq(Base32.Encode("68656c6c6f"), "NBSWY3DP");
+    AssertEq(Base32.Decode("MZXW6YTBOI======").Hex, "666f6f626172");
+    AssertEq(Base32.Decode("NBSWY3DP").Hex, "68656c6c6f");
+    AssertEq(Base32.Decode(Base32.Encode("00ff10deadbeef")).Hex, "00ff10deadbeef");
+    const bad = Base32.Decode("MZXW1===");
     Assert(!bad.Ok);
     AssertEq(bad.Error, "invalid_char:1");
+}
+
+@Test
+fn Rfc4648CompleteTailsAndEmpty() {
+    const empty = Base32.TryEncode("");
+    Assert(empty.Ok); AssertEq(empty.Text, "");
+    Assert(Base32.Decode("").Ok);
+    AssertEq(Base32.Encode("666f6f62"), "MZXW6YQ=");
+    AssertEq(Base32.Encode("666f6f6261"), "MZXW6YTB");
+    AssertEq(Base32.Decode("MZXW6YQ=").Hex, "666f6f62");
+    AssertEq(Base32.Decode("MZXW6YTB").Hex, "666f6f6261");
+    AssertEq(Base32.Decode("MY======MZXW6YTB").Error, "invalid_padding");
+    AssertEq(Base32.Decode("MZXW6YTBMY======").Hex, "666f6f626166");
+    AssertEq(Base32.Encode("FF"), "74======");
+    AssertEq(Base32.Decode("74======").Hex, "ff");
+}
+
+@Test
+fn InvalidHexPaddingAlphabetAndBits() {
+    Assert(!Base32.TryEncode("0").Ok); AssertEq(Base32.TryEncode("0").Error, "invalid_hex");
+    Assert(!Base32.TryEncode("zz").Ok); AssertEq(Base32.Encode("zz"), "");
+    Assert(!Base32.TryEncode("aa 汉").Ok);
+    AssertEq(Base32.Decode("MY").Error, "invalid_length");
+    AssertEq(Base32.Decode("MY=====").Error, "invalid_length");
+    AssertEq(Base32.Decode("========").Error, "invalid_padding");
+    AssertEq(Base32.Decode("M=======").Error, "invalid_padding");
+    AssertEq(Base32.Decode("MY=AAAAA").Error, "invalid_padding");
+    AssertEq(Base32.Decode("MZ======").Error, "nonzero_pad_bits");
+    AssertEq(Base32.Decode("MZXR====").Error, "nonzero_pad_bits");
+    AssertEq(Base32.Decode("MZXW7===").Error, "nonzero_pad_bits");
+    AssertEq(Base32.Decode("MZXW6YR=").Error, "nonzero_pad_bits");
+    AssertEq(Base32.Decode("my======").Error, "invalid_char:m");
+    AssertEq(Base32.Decode("MY===== ").Error, "invalid_char: ");
 }
